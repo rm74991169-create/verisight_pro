@@ -1,7 +1,7 @@
 # VeriSight Pro (core build)
 Windows PowerShell, Python 3.10-3.12:
 
-    py -3.11 -m venv venv
+    py -m venv venv
     venv\Scripts\activate
     pip install -r requirements.txt
     uvicorn app.main:app
