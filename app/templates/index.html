@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VeriSight Pro</title><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{color-scheme:dark;--l:#2c4256}body{background:#0f1822;color:#e6eff6;font:16px "Segoe UI",system-ui,sans-serif;max-width:860px;margin:auto;padding:20px}
+button,input,select{font:inherit;color:inherit;background:#182533;border:1px solid var(--l);border-radius:6px;padding:9px 14px;cursor:pointer}button:disabled{opacity:.5}
+nav{border-bottom:1px solid var(--l);margin:20px 0}nav button{border:0;background:none}nav [aria-selected=true]{border-bottom:3px solid #6cc4ff}
+a{color:#6cc4ff}img,video,progress{max-width:100%;width:100%}.stack{position:relative}.stack img{display:block}.stack img+img{position:absolute;inset:0;height:100%}
+@property --v{syntax:"<number>";inherits:false;initial-value:0}
+#dial{width:160px;height:160px;border-radius:50%;display:grid;place-content:center;font-size:1.8rem;background:radial-gradient(#0f1822 58%,#0000 59%),conic-gradient(var(--c) calc(var(--v)*1%),var(--l) 0);transition:--v 1s}
+table{width:100%;border-collapse:collapse}td{border-bottom:1px solid var(--l);padding:8px;overflow-wrap:anywhere}
+</style>
+<h1>VeriSight Pro</h1><p>Check images, video and voices for signs of manipulation.</p>
+<nav><button data-t="files" aria-selected="true">Files</button><button data-t="url">Link</button><button data-t="live">Camera and mic</button><button data-t="past">History</button></nav>
+<div id="files"><input id="f" type="file" multiple accept="image/*,video/*,audio/*"> <button id="go">Scan up to 10 files</button></div>
+<div id="url" hidden><input id="u" type="url" placeholder="https://example.com/photo.jpg"> <button id="goUrl">Scan link</button></div>
+<div id="live" hidden><video id="cam" autoplay muted playsinline hidden></video><button id="start">Start camera</button> <button id="snap" disabled>Scan snapshot</button> <button id="mic">Record and scan 5 seconds</button></div>
+<div id="past" hidden><input id="q" placeholder="File name"> <select id="v"><option value="">All verdicts</option><option>Real</option><option>Suspicious</option><option>Deepfake</option></select> <select id="k"><option value="">All media</option><option>image</option><option>video</option><option>audio</option></select><table id="hist"></table></div>
+<p id="status" role="status"></p><table id="batch"></table>
+<section id="result" hidden><h2 id="title"></h2><div id="dial"></div><div id="bars"></div><p><a id="pdf">Download PDF</a> | <a id="json">Download JSON</a></p>
+<div id="viewer"><select id="layer" aria-label="Overlay"><option value="gradcam">Grad-CAM heatmap</option><option value="ela">Error level analysis</option></select>
+<div class="stack"><img id="orig" alt="Original"><img id="over" alt="Overlay"></div><input id="slide" type="range" value="50" aria-label="Compare" style="width:100%"></div>
+<div id="maps"></div><canvas id="chart"></canvas><table id="details"></table></section>
+<script>
+const $=id=>document.getElementById(id),el=(t,x="")=>Object.assign(document.createElement(t),{textContent:x}),pct=s=>(s*100).toFixed(1)+"%";
+const colors={Real:"#4fd18b",Suspicious:"#f2b84b",Deepfake:"#ff6b6b"};let chart,stream,cur;
+function tr(table,cells,r){const row=el("tr");row.append(...cells.map(c=>el("td",c)));if(r){row.tabIndex=0;row.onclick=row.onkeydown=()=>show(r)}$(table).append(row)}
+function draw(){$("over").src=cur[$("layer").value];$("over").style.clipPath=`inset(0 0 0 ${$("slide").value}%)`}
+$("layer").onchange=$("slide").oninput=draw;
+function show(r){$("result").hidden=false;$("title").textContent=`${r.verdict}: ${r.filename}`;
+const d=$("dial");d.style.setProperty("--c",colors[r.verdict]);d.style.setProperty("--v",r.score*100);d.textContent=pct(r.score);
+$("bars").replaceChildren(...Object.entries(r.models).map(([n,s])=>{const p=el("p",`${n.split("/").pop()}: ${pct(s)}`),b=el("progress");b.value=s;p.append(b);return p}));
+$("pdf").href=`/api/report/${r.id}.pdf`;$("json").href=`/api/report/${r.id}.json`;
+const m=r.maps;cur=m;$("viewer").hidden=!m.ela;if(m.ela){$("orig").src=m.original;$("layer").options[0].disabled=!m.gradcam;$("layer").value=m.gradcam?"gradcam":"ela";draw()}
+$("maps").replaceChildren(...["fft","spectrogram"].filter(k=>m[k]).flatMap(k=>{const i=el("img");i.src=m[k];i.alt=k;return[el("h3",k=="fft"?"Frequency spectrum":"Mel spectrogram"),i]}));
+const {maps,timeline,models,metadata,id,...info}=r;$("details").replaceChildren();Object.entries({...info,...metadata}).forEach(([k,v])=>tr("details",[k,v]));
+chart?.destroy();chart=null;$("chart").hidden=!timeline;if(timeline&&window.Chart)chart=new Chart($("chart"),{type:"line",data:{labels:timeline.map(x=>x.t+"s"),datasets:[{label:"Suspicion",data:timeline.map(x=>x.score)}]},options:{scales:{y:{min:0,max:1}}}})}
+async function send(path,options,name){$("status").textContent=`Scanning ${name}…`;
+try{const res=await fetch(path,options),r=await res.json();if(!res.ok)throw Error(r.detail);tr("batch",[r.filename,r.verdict,pct(r.score)],r);show(r)}
+catch(e){tr("batch",[name,e.message])}$("status").textContent=""}
+const upload=(blob,name)=>{const body=new FormData();body.append("file",blob,name);return send("/api/scan",{method:"POST",body},name)};
+$("go").onclick=async()=>{$("go").disabled=true;$("batch").replaceChildren();for(const f of [...$("f").files].slice(0,10))await upload(f,f.name);$("go").disabled=false};
+$("goUrl").onclick=()=>send("/api/url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:$("u").value})},$("u").value);
+function stop(){stream?.getTracks().forEach(t=>t.stop());$("cam").hidden=true;$("snap").disabled=true}
+$("start").onclick=async()=>{stop();stream=await navigator.mediaDevices.getUserMedia({video:true});$("cam").srcObject=stream;$("cam").hidden=false;$("snap").disabled=false};
+$("snap").onclick=()=>{const c=el("canvas"),v=$("cam");c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);c.toBlob(b=>upload(b,"webcam.jpg"),"image/jpeg",.95)};
+$("mic").onclick=async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true}),rec=new MediaRecorder(s),parts=[];$("mic").disabled=true;rec.ondataavailable=e=>parts.push(e.data);
+rec.onstop=async()=>{s.getTracks().forEach(t=>t.stop());await upload(new Blob(parts),"mic.weba");$("mic").disabled=false};rec.start();setTimeout(()=>rec.stop(),5000)};
+onunhandledrejection=e=>$("status").textContent="Request failed: "+e.reason.message;
+async function load(){const r=await fetch("/api/history?"+new URLSearchParams({verdict:$("v").value,kind:$("k").value,q:$("q").value}));
+$("hist").replaceChildren();(await r.json()).forEach(x=>tr("hist",[x.filename,x.verdict,pct(x.score)],x))}
+const tabs=document.querySelectorAll("nav button");tabs.forEach(b=>b.onclick=()=>{stop();tabs.forEach(x=>{x.setAttribute("aria-selected",x==b);$(x.dataset.t).hidden=x!=b});if(b.dataset.t=="past")load()});
+$("q").oninput=$("v").onchange=$("k").onchange=load;
+</script></html>
