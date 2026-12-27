@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+python-multipart
+torch
+torchvision
+transformers>=4.49,<5
+httpx
+opencv-python-headless<5
+pillow
+numpy
+librosa
+soundfile
+matplotlib
+reportlab
+imageio-ffmpeg
